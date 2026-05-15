@@ -1,0 +1,9 @@
+.agentctl/
+.agentmux/
+__pycache__/
+CONTROL_PLANE.md
+.DS_Store
+.venv-vertex/
+tmp-opencode-games/
+ui-concepts/
+COMPETITION.md
