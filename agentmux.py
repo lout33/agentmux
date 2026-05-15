@@ -337,8 +337,19 @@ def apply_model_to_command_parts(harness_id: str, command_parts: list[str], mode
     return [command_parts[0], "--model", chosen_model, *command_parts[1:]]
 
 
-def build_command_parts(harness: Harness, extra_args: list[str], model: str | None = None) -> list[str]:
-    return apply_model_to_command_parts(harness.id, [harness.command, *extra_args], model=model)
+def apply_session_to_command_parts(harness_id: str, command_parts: list[str], session_id: str | None = None) -> list[str]:
+    if not session_id:
+        return command_parts
+    if harness_id != "opencode":
+        return command_parts
+    if "-s" in command_parts or "--session" in command_parts:
+        return command_parts
+    return [command_parts[0], "-s", session_id, *command_parts[1:]]
+
+
+def build_command_parts(harness: Harness, extra_args: list[str], model: str | None = None, session_id: str | None = None) -> list[str]:
+    parts = apply_model_to_command_parts(harness.id, [harness.command, *extra_args], model=model)
+    return apply_session_to_command_parts(harness.id, parts, session_id=session_id)
 
 
 def normalize_project(value: str | None) -> str:
@@ -538,6 +549,7 @@ def create_managed_session(
     ready_timeout: float = 25.0,
     agent_state: str = "active",
     metadata: dict[str, object] | None = None,
+    external_session_id: str = "",
 ) -> sqlite3.Row:
     existing = conn.execute("SELECT 1 FROM sessions WHERE name = ?", (name,)).fetchone()
     if existing:
@@ -545,7 +557,7 @@ def create_managed_session(
 
     session_id = str(uuid.uuid4())
     tmux_session = f"agentmux-{name}-{short_id(session_id)}"
-    command_parts = build_command_parts(harness, extra_args, model=model)
+    command_parts = build_command_parts(harness, extra_args, model=model, session_id=external_session_id or None)
     command_text = " ".join(shlex.quote(part) for part in command_parts)
 
     tmux("new-session", "-d", "-s", tmux_session, "-c", workdir, *command_parts)
@@ -555,8 +567,9 @@ def create_managed_session(
             """
             INSERT INTO sessions(
               id, name, harness, tmux_session, workdir, command_text,
-              state, agent_state, created_at, updated_at, last_activity_at, startup_delay, project, metadata_json
-            ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              state, agent_state, created_at, updated_at, last_activity_at, startup_delay, project, metadata_json,
+              external_session_id
+            ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """
         ),
         (
@@ -574,6 +587,7 @@ def create_managed_session(
             startup_delay,
             project,
             json.dumps(metadata or {}, sort_keys=True),
+            external_session_id or "",
         ),
     )
     emit_event(conn, session_id, "session.created", f"Created session {name} with {harness.id}")
@@ -616,6 +630,7 @@ def create_session(args: argparse.Namespace) -> None:
             prompt=args.prompt,
             startup_delay=args.startup_delay,
             ready_timeout=args.ready_timeout,
+            external_session_id=args.session or "",
         )
 
     print(f"Created {session['name']} ({short_id(session['id'])})")
@@ -1711,6 +1726,7 @@ def build_parser() -> argparse.ArgumentParser:
     new.add_argument("--prompt")
     new.add_argument("--cmd", help="Command for custom harness")
     new.add_argument("--arg", action="append", default=[], help="Extra argument for the custom command")
+    new.add_argument("--session", help="Resume an existing harness-native session (e.g. opencode ses_xxx)")
     new.add_argument("--startup-delay", type=float, default=1.0)
     new.add_argument("--ready-timeout", type=float, default=25.0)
     new.set_defaults(func=create_session)

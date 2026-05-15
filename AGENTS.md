@@ -78,6 +78,38 @@ Project manager and worker defaults:
 ./agentmux worker <project> <agent-name> --workdir <repo-path> --harness shell
 ```
 
+## Autonomous explorer projects
+
+An "autonomous explorer" project gives an agent an open-ended goal and lets it self-direct. The manager monitors progress, unblocks when the agent needs human action, and updates the project tracker.
+
+Pattern:
+
+1. Create the agentmux project with a manager shell
+2. Add one worker per repo (opencode or codex harness)
+3. Send the agent its contract (usually in AGENTS.md) as the initial prompt
+4. Monitor via `agentmux logs <worker>` — the agent reports state, you unblock external steps
+5. Update the project tracker when status changes
+6. Kill and delete workers when the project is paused or killed
+
+Example (vm-auto-man project):
+
+```bash
+# Create manager
+./agentmux project-sync vm-auto-man --workdir /home/lout --harness shell
+
+# Add workers
+./agentmux worker vm-auto-man codex-goal-lab --workdir /home/lout/codex-goal-lab --harness opencode
+./agentmux worker vm-auto-man opencode-lab-goals --workdir /home/lout/opencode-lab-goals --harness opencode
+
+# Kick off
+./agentmux send codex-goal-lab "Read agents.md. It has your contract and success condition. Start working toward the goal. Ask the human when you need external steps."
+./agentmux send opencode-lab-goals "Read AGENTS.md. It has your contract and success condition. Start working toward the goal. Ask the human when you need external steps."
+
+# Monitor
+./agentmux logs codex-goal-lab
+./agentmux watch
+```
+
 ## Files that matter
 
 - `agentmux.py`: main CLI, runtime model, install flows, command parser

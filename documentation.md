@@ -26,8 +26,18 @@ tmux -V
 ./agentmux new --harness shell --agent demo --prompt "echo hello"
 ./agentmux new --harness opencode --agent demo
 ./agentmux new --harness opencode --agent demo --model openrouter/z-ai/glm-5.1
+./agentmux new --harness opencode --agent demo --session ses_abc123
 ./agentmux new --harness custom --agent demo --cmd python3 --arg -m --arg http.server
 ```
+
+### opencode harness flags
+
+The `opencode` harness supports extra flags on `new`:
+
+- `--model provider/model` — sets the model passed to `opencode --model`
+- `--session ses_xxx` — resumes an existing OpenCode session by passing `-s ses_xxx` to the `opencode` binary
+
+These flags only apply to the `opencode` harness. For other harnesses they are ignored.
 
 ### import existing tmux sessions
 
@@ -91,6 +101,34 @@ tmux -V
 ./agentmux worker agentmux reviewer --workdir /absolute/path/to/agentmux --harness shell --prompt "inspect the repo and report issues"
 ./agentmux worker agentmux builder --workdir /absolute/path/to/agentmux --harness opencode --model openrouter/z-ai/glm-5.1
 ```
+
+### autonomous explorer projects
+
+An "autonomous explorer" project gives an agent an open-ended goal and lets it self-direct. The manager monitors progress, unblocks when the agent needs human action, and updates the project tracker.
+
+```bash
+# Create project manager
+./agentmux project-sync my-project --workdir /absolute/path/to/project --harness shell
+
+# Add autonomous explorer workers
+./agentmux worker my-project explorer-1 --workdir /absolute/path/to/repo1 --harness opencode
+./agentmux worker my-project explorer-2 --workdir /absolute/path/to/repo2 --harness codex --prompt "Read agents.md and start working"
+
+# Send initial mission
+./agentmux send explorer-1 "Read AGENTS.md. Start working toward the goal. Ask the human when you need external steps."
+
+# Monitor
+./agentmux watch --project my-project
+./agentmux logs explorer-1
+./agentmux logs explorer-2
+```
+
+Workflow:
+1. Create the project with `project-sync`
+2. Add workers with `worker`
+3. Send each worker its contract/mission as the initial prompt
+4. Monitor via `logs` and `watch` — intervene only when stuck or needing human action
+5. Kill and delete workers when the project is paused or killed
 
 ### watch and console
 

@@ -182,6 +182,16 @@ For `custom`, pass `--cmd` and optional repeated `--arg` values.
 - override for one session: pass `--model provider/model`
 - override globally: set `AGENTMUX_OPENCODE_MODEL`
 
+### Opencode session resume
+
+The `opencode` harness supports `--session` to resume an existing OpenCode session:
+
+```bash
+./agentmux new --harness opencode --agent foo --session ses_abc123
+```
+
+This passes `-s ses_abc123` to the `opencode` binary.
+
 ## Projects
 
 Projects are lightweight tags used to group related agents.
@@ -220,6 +230,37 @@ Recommended flow:
 3. Start the project general agent with the default `shell` harness
 4. Open worker terminals or send prompts from the project panel
 5. Use the side panel for logs, events, stop, kill, resume, and state updates
+
+## Autonomous explorer projects
+
+An "autonomous explorer" project gives an agent an open-ended goal (e.g. "earn $10 by any means") and lets it self-direct. The manager monitors progress, unblocks when the agent needs human action, and updates the project tracker.
+
+Pattern:
+
+1. Create the project with a manager shell
+2. Add workers for each autonomous agent
+3. Send the agent its contract as the initial prompt
+4. Monitor via `agentmux logs` — intervene only when stuck or needing human steps
+5. Kill and delete workers when the project is paused or killed
+
+```bash
+# Create project manager
+./agentmux project-sync my-project --workdir /absolute/path/to/project --harness shell
+
+# Add autonomous explorer workers
+./agentmux worker my-project explorer-1 --workdir /absolute/path/to/repo1 --harness opencode
+./agentmux worker my-project explorer-2 --workdir /absolute/path/to/repo2 --harness codex
+
+# Send initial mission
+./agentmux send explorer-1 "Read AGENTS.md. Start working toward the goal. Ask the human when you need external steps."
+./agentmux send explorer-2 "Read agents.md. Start working toward the goal. Ask the human when you need external steps."
+
+# Monitor
+./agentmux watch --project my-project
+./agentmux logs explorer-1
+```
+
+For the full project-manager and worker command reference, see [`documentation.md`](./documentation.md).
 
 ## State
 

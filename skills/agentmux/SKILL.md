@@ -96,6 +96,12 @@ Important details:
 - `agentmux` runtime state is heuristic, so verify with `show`, `logs`, `attach`, or `watch` when status is unclear
 - if `tmux` is missing, `agentmux` cannot operate
 
+Opencode harness flags:
+
+- `--model provider/model` — model override passed as `--model` to the `opencode` binary
+- `--session ses_xxx` — resume an existing OpenCode session by passing `-s ses_xxx` to the `opencode` binary
+- these flags only have effect on the `opencode` harness; other harnesses ignore them
+
 Examples:
 
 ```bash
@@ -105,3 +111,30 @@ agentmux send researcher "inspect the failing route and report back"
 agentmux attach researcher
 agentmux web --open
 ```
+
+Autonomous explorer projects:
+
+An "autonomous explorer" project gives an agent an open-ended goal and lets it self-direct. The manager monitors progress, unblocks when the agent needs human action, and updates the project tracker.
+
+```bash
+# Create project manager
+agentmux project-sync my-project --workdir /absolute/path/to/project --harness shell
+
+# Add autonomous explorer workers
+agentmux worker my-project explorer-1 --workdir /absolute/path/to/repo1 --harness opencode
+agentmux worker my-project explorer-2 --workdir /absolute/path/to/repo2 --harness codex
+
+# Send initial mission
+agentmux send explorer-1 "Read AGENTS.md. Start working toward the goal. Ask the human when you need external steps."
+
+# Monitor
+agentmux watch --project my-project
+agentmux logs explorer-1
+```
+
+Workflow:
+1. Create the project with `project-sync`
+2. Add workers with `worker`
+3. Send each worker its contract/mission as the initial prompt
+4. Monitor via `logs` and `watch` — intervene only when stuck or needing human action
+5. Kill and delete workers when the project is paused or killed
