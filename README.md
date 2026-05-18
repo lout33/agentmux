@@ -1,6 +1,8 @@
 # agentmux
 
-Local control plane for terminal AI agents. Keep runtimes alive, supervise workers, manage projects — all from one terminal.
+> Local control plane for terminal AI agents — tmux + SQLite supervision for Claude Code, OpenCode, Codex, and shell workers
+
+Keep runtimes alive, supervise workers, manage projects — all from one terminal.
 
 ![agentmux CLI in action](agentmux-demo.png)
 
@@ -259,3 +261,7 @@ Local state lives in `.agentmux/agentmux.db`.
 ## License
 
 MIT
+
+---
+
+**Keywords:** ai agent supervisor, tmux agent manager, multi-agent orchestration, terminal agent control plane, claude code manager, opencode manager, codex manager, agentmux, ai agent cluster, terminal ai workers, multi-ai workflow, agent process manager
