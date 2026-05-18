@@ -1,239 +1,63 @@
 # agentmux
 
-Small local control plane for terminal AI agents.
+Local control plane for terminal AI agents. Keep runtimes alive, supervise workers, manage projects — all from one terminal.
 
-`agentmux` uses `tmux` to keep runtimes alive and SQLite to track durable agent records.
+![agentmux CLI in action](agentmux-demo.png)
 
-## Requirements
+## Why
 
-- `python3`
-- `tmux`
+`tmux` keeps processes alive. But it doesn't tell you *what* is running, *why*, or whether it needs attention.
 
-## What it is
+`agentmux` layers supervision on top of `tmux` so you can:
 
-Raw `tmux` gives you persistence, but not supervision.
-
-`agentmux` adds a control plane on top of `tmux` so you can manage agents as durable workers instead of manually juggling terminal session names.
+- **Name agents, not sessions** — give each worker a durable identity
+- **Track state** — know which agents are active, idle, finished, or failed
+- **Send prompts** — direct commands to any agent without switching terminals
+- **Group by project** — see all workers for a repo in one view
+- **Watch everything** — live dashboard for all running agents
 
 Core model:
 
 - `tmux` is the runtime substrate
 - `agentmux` is the supervision layer
-- one agent is one durable worker identity
-- one runtime is the current tmux-backed terminal session for that agent
+- one agent = one durable worker identity
+- one runtime = one tmux-backed terminal session for that agent
 
-## Three surfaces
+## Real-world pattern: manager + workers
 
-`agentmux` has three operator surfaces:
+The most powerful way to use agentmux is with a **manager agent** that spawns and coordinates **worker agents** across different AI CLIs.
 
-1. CLI: global `agentmux` command for creating and supervising agents
-2. Skill: global OpenCode skill so any agent knows how to use `agentmux`
-3. Web UI: local browser dashboard for project boards and terminal supervision
-
-## Quick start
-
-Install the CLI:
-
-```bash
-./agentmux install
+```
+hermes (manager, shell harness)
+├── researcher (worker, shell harness)
+├── coder (worker, claude harness)
+├── reviewer (worker, opencode harness)
+└── ops (worker, codex harness)
 ```
 
-Install the global skill:
+The manager (in this case called "hermes") runs in a `shell` harness and delegates work to specialized workers. Each worker uses whatever CLI fits the task — Claude Code for coding, OpenCode for research, Codex for ops, or plain shell for anything else.
 
 ```bash
-./agentmux install-skill
-```
+# Set up a project with a manager
+./agentmux project-sync myproj --workdir /path/to/myproj --harness shell
 
-Start the web UI:
+# Spawn workers with different harnesses
+./agentmux worker myproj researcher --harness shell --prompt "research the codebase"
+./agentmux worker myproj coder --harness claude
+./agentmux worker myproj reviewer --harness opencode
 
-```bash
-agentmux web --open
-```
+# Watch the whole project from one view
+./agentmux watch --project myproj
 
-After installing or updating the skill, restart OpenCode.
-
-Full command reference:
-
-- see [`documentation.md`](./documentation.md)
-
-## Main commands
-
-```bash
-./agentmux install
-./agentmux new --harness shell --agent demo --prompt "echo hello"
-./agentmux import --agent imported-opencode --tmux-session my-oc --harness opencode --session-id ses_abc123
-./agentmux ls
-./agentmux show demo
-./agentmux send demo "pwd"
-./agentmux logs demo
-./agentmux discover
-./agentmux attach demo
-./agentmux stop demo
-./agentmux kill demo
-./agentmux resume demo
-./agentmux state demo finished
-./agentmux delete demo
-./agentmux events --session demo
-./agentmux watch
-./agentmux console
+# Or open the web dashboard
 ./agentmux web --open
 ```
 
-## CLI install
-
-Install `agentmux` as a global user-local command with one command:
-
-```bash
-./agentmux install
-```
-
-By default this creates a tiny wrapper at `~/.local/bin/agentmux` that points back to this checkout.
-
-If `~/.local/bin` is not on your `PATH`, add this to your shell profile:
-
-```bash
-export PATH="$HOME/.local/bin:$PATH"
-```
-
-You can choose another install directory:
-
-```bash
-./agentmux install --bin-dir /usr/local/bin
-```
-
-After install, use it from any repo:
-
-```bash
-agentmux web --open
-agentmux ls
-agentmux new --harness shell --agent my-worker
-```
-
-## Skill install
-
-Install the global `agentmux` skill so any OpenCode agent can load the workflow automatically:
-
-```bash
-./agentmux install-skill
-```
-
-You can install to another location if needed:
-
-```bash
-./agentmux install-skill --target-dir ~/.agents/skills/agentmux
-./agentmux install-skill --force
-```
-
-Source locations:
-
-- global install target: `~/.agents/skills/agentmux/SKILL.md`
-- repo copy: `skills/agentmux/SKILL.md`
-
-What the skill teaches agents:
-
-- prefer `agentmux` over raw `tmux` for supervised runtimes
-- default project managers and workers to `shell`
-- use `project-sync`, `worker`, `attach`, `send`, `watch`, `console`, and `web`
-- import existing tmux sessions correctly when a runtime already exists
-
-For the full line-by-line command list, see [`documentation.md`](./documentation.md).
-
-## Import
-
-Full import is tmux-first in v1.
-
-If you may want `agentmux` to control a runtime later, start it in tmux first.
-
-To find tmux sessions that `agentmux` is not tracking yet:
-
-```bash
-./agentmux discover
-```
-
-Example:
-
-```bash
-tmux new -s my-oc
-opencode -s ses_1f5eb3148ffeCAdtJMBjYIEoJy
-
-./agentmux import \
-  --agent imported-opencode \
-  --tmux-session my-oc \
-  --harness opencode \
-  --session-id ses_1f5eb3148ffeCAdtJMBjYIEoJy
-```
-
-## Harnesses
-
-- `shell`
-- `claude`
-- `codex`
-- `pi`
-- `opencode`
-- `custom`
-
-For `custom`, pass `--cmd` and optional repeated `--arg` values.
-
-### Opencode default model
-
-`agentmux` injects a default model for `opencode` sessions:
-
-- default: `ollama-cloud/glm-5.1`
-- override for one session: pass `--model provider/model`
-- override globally: set `AGENTMUX_OPENCODE_MODEL`
-
-### Opencode session resume
-
-The `opencode` harness supports `--session` to resume an existing OpenCode session:
-
-```bash
-./agentmux new --harness opencode --agent foo --session ses_abc123
-```
-
-This passes `-s ses_abc123` to the `opencode` binary.
-
-## Projects
-
-Projects are lightweight tags used to group related agents.
-
-- `new` and `import` accept `--project`
-- if omitted, the project defaults to the basename of the agent workdir
-- `ls`, `watch`, `console`, and `events` accept `--project` to scope the view
-
-Examples:
-
-```bash
-./agentmux new --harness shell --agent project-worker --workdir /absolute/path/to/project --project my_project
-./agentmux import --agent imported-opencode --tmux-session import-ses-1f5eb3148ffe --harness opencode --session-id ses_1f5eb3148ffeCAdtJMBjYIEoJy --project my_project
-./agentmux ls --project my_project
-./agentmux watch --project my_project
-./agentmux console --project my_project
-./agentmux events --project my_project
-```
-
-## Web UI
-
-`web` is the browser-based operator surface.
-
-Start it with:
-
-```bash
-./agentmux web
-./agentmux web --open
-./agentmux web --host 127.0.0.1 --port 8421
-```
-
-Recommended flow:
-
-1. Run `agentmux web --open`
-2. Import or open a project
-3. Start the project general agent with the default `shell` harness
-4. Open worker terminals or send prompts from the project panel
-5. Use the side panel for logs, events, stop, kill, resume, and state updates
+The manager can use the `agentmux` skill to send prompts to workers, check their state, and coordinate — all from one terminal.
 
 ## Autonomous explorer projects
 
-An "autonomous explorer" project gives an agent an open-ended goal (e.g. "earn $10 by any means") and lets it self-direct. The manager monitors progress, unblocks when the agent needs human action, and updates the project tracker.
+An "autonomous explorer" project gives an agent an open-ended goal and lets it self-direct. The manager monitors progress, unblocks when the agent needs human action, and updates the project tracker.
 
 Pattern:
 
@@ -245,22 +69,176 @@ Pattern:
 
 ```bash
 # Create project manager
-./agentmux project-sync my-project --workdir /absolute/path/to/project --harness shell
+./agentmux project-sync my-project --workdir /path/to/project --harness shell
 
 # Add autonomous explorer workers
-./agentmux worker my-project explorer-1 --workdir /absolute/path/to/repo1 --harness opencode
-./agentmux worker my-project explorer-2 --workdir /absolute/path/to/repo2 --harness codex
+./agentmux worker my-project explorer-1 --workdir /path/to/repo1 --harness opencode
+./agentmux worker my-project explorer-2 --workdir /path/to/repo2 --harness codex
 
 # Send initial mission
 ./agentmux send explorer-1 "Read AGENTS.md. Start working toward the goal. Ask the human when you need external steps."
-./agentmux send explorer-2 "Read agents.md. Start working toward the goal. Ask the human when you need external steps."
 
 # Monitor
 ./agentmux watch --project my-project
 ./agentmux logs explorer-1
 ```
 
-For the full project-manager and worker command reference, see [`documentation.md`](./documentation.md).
+## Requirements
+
+- `python3`
+- `tmux`
+
+## Quick start
+
+```bash
+# Install globally
+./agentmux install
+
+# Create an agent
+./agentmux new --harness shell --agent demo --prompt "echo hello"
+
+# See what's running
+./agentmux ls
+
+# Open the web dashboard
+./agentmux web --open
+```
+
+Install the OpenCode skill so any agent can use agentmux:
+
+```bash
+./agentmux install-skill
+```
+
+## Three surfaces
+
+| Surface | What it does |
+|---------|-------------|
+| **CLI** | Create, supervise, and control agents from the terminal |
+| **Skill** | OpenCode integration so agents know how to use agentmux |
+| **Web UI** | Browser dashboard for project boards and terminal supervision |
+
+## Commands
+
+### Create and import
+
+```bash
+./agentmux new --harness shell --agent demo
+./agentmux new --harness shell --agent demo --prompt "echo hello"
+./agentmux new --harness opencode --agent demo
+./agentmux new --harness opencode --agent demo --session ses_abc123
+./agentmux new --harness custom --agent demo --cmd python3 --arg -m --arg http.server
+./agentmux discover                                    # find untracked tmux sessions
+./agentmux import --agent imported --tmux-session ses --harness shell
+```
+
+### Inspect
+
+```bash
+./agentmux ls                                          # list all agents
+./agentmux ls --project myproj                         # list agents in a project
+./agentmux show demo                                   # agent details
+./agentmux logs demo                                   # recent output
+./agentmux events --session demo                       # event stream
+```
+
+### Control
+
+```bash
+./agentmux send demo "pwd"                              # send a command
+./agentmux send demo "continue" --no-enter              # type without pressing enter
+./agentmux attach demo                                  # attach to terminal
+./agentmux stop demo                                    # stop the runtime
+./agentmux kill demo                                    # kill the agent
+./agentmux resume demo                                  # restart a stopped agent
+./agentmux resume demo --prompt "continue"              # resume with a command
+./agentmux state demo finished                          # set agent state manually
+./agentmux delete demo                                  # remove agent record
+```
+
+### Projects
+
+```bash
+./agentmux project-sync myproj --workdir /path/to/myproj --harness shell
+./agentmux worker myproj researcher --workdir /path/to/myproj --harness shell
+./agentmux worker myproj reviewer --harness shell --prompt "inspect and report"
+./agentmux watch --project myproj                       # live view of all project agents
+./agentmux console --project myproj                     # interactive console
+```
+
+### Web UI
+
+```bash
+./agentmux web                                          # start the dashboard
+./agentmux web --open                                   # start and open browser
+./agentmux web --host 127.0.0.1 --port 8421            # custom host/port
+```
+
+Recommended flow:
+
+1. Run `agentmux web --open`
+2. Import or open a project
+3. Start the project general agent with the default `shell` harness
+4. Open worker terminals or send prompts from the project panel
+5. Use the side panel for logs, events, stop, kill, resume, and state updates
+
+## Harnesses
+
+| Harness | Use for |
+|---------|---------|
+| `shell` | Default. General-purpose terminal agents |
+| `claude` | Claude Code sessions |
+| `codex` | OpenAI Codex sessions |
+| `pi` | Pi AI sessions |
+| `opencode` | OpenCode sessions |
+| `custom` | Any command — pass `--cmd` and `--arg` |
+
+For `opencode` sessions, agentmux injects a default model:
+
+- default: `ollama-cloud/glm-5.1`
+- override per session: `--model provider/model`
+- override globally: `export AGENTMUX_OPENCODE_MODEL=provider/model`
+
+The `opencode` harness supports `--session` to resume an existing OpenCode session:
+
+```bash
+./agentmux new --harness opencode --agent foo --session ses_abc123
+```
+
+This passes `-s ses_abc123` to the `opencode` binary.
+
+## Install
+
+### CLI
+
+```bash
+./agentmux install                              # installs to ~/.local/bin
+./agentmux install --bin-dir /usr/local/bin      # custom location
+```
+
+Add to your shell profile if needed:
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+### Skill
+
+```bash
+./agentmux install-skill                         # global OpenCode skill
+./agentmux install-skill --target-dir ~/.agents/skills/agentmux
+./agentmux install-skill --force
+```
+
+Restart OpenCode after updating the skill.
+
+## Environment variables
+
+```bash
+AGENTMUX_HOME=/custom/path                       # custom state directory
+AGENTMUX_OPENCODE_MODEL=provider/model           # default model for opencode
+AGENTMUX_INSTALL_DIR=/usr/local/bin              # custom install directory
+```
 
 ## State
 
@@ -268,10 +246,16 @@ Runtime state is auto-detected heuristically.
 
 Agent state is manual in v1:
 
-- `active`
-- `idle`
-- `finished`
-- `failed`
-- `archived`
+| State | Meaning |
+|-------|---------|
+| `active` | Currently working |
+| `idle` | Waiting for input |
+| `finished` | Task complete |
+| `failed` | Something went wrong |
+| `archived` | No longer needed |
 
 Local state lives in `.agentmux/agentmux.db`.
+
+## License
+
+MIT

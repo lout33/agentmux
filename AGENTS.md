@@ -118,7 +118,7 @@ Example (vm-auto-man project):
 - `README.md`: public-facing overview and install flow
 - `documentation.md`: line-by-line command reference
 - `skills/agentmux/SKILL.md`: repo copy of the `agentmux` skill
-- `CONTROL_PLANE.template.md`: generic template for operator control-plane usage
+- `CONTROL_PLANE.md`: local operator control-plane usage (gitignored, not in repo)
 
 ## Public repo rules
 

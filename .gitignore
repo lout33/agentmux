@@ -1,6 +1,7 @@
 .agentctl/
 .agentmux/
 __pycache__/
+*.db
 CONTROL_PLANE.md
 .DS_Store
 .venv-vertex/

@@ -992,8 +992,6 @@ def create_project_manager(
     conn: sqlite3.Connection,
     project_name: str,
     workdir: str | None = None,
-    canvas_id: str | None = None,
-    canvas_name: str | None = None,
     harness_id: str = "shell",
 ) -> sqlite3.Row:
     normalized = normalize_project(project_name)
@@ -1023,16 +1021,12 @@ def project_sync_payload(
     conn: sqlite3.Connection,
     project_name: str,
     workdir: str | None = None,
-    canvas_id: str | None = None,
-    canvas_name: str | None = None,
     harness_id: str = "shell",
 ) -> dict[str, object]:
     manager = create_project_manager(
         conn,
         project_name,
         workdir=workdir,
-        canvas_id=canvas_id,
-        canvas_name=canvas_name,
         harness_id=harness_id,
     )
     normalized = normalize_project(project_name)
@@ -1568,8 +1562,6 @@ def project_sync_command(args: argparse.Namespace) -> None:
             conn,
             args.project,
             workdir=args.workdir,
-            canvas_id=args.canvas_id,
-            canvas_name=args.canvas_name,
             harness_id=args.harness,
         )
 
@@ -1797,13 +1789,11 @@ def build_parser() -> argparse.ArgumentParser:
     project_sync = sub.add_parser("project-sync", help="Ensure a project manager and emit project session data")
     project_sync.add_argument("project")
     project_sync.add_argument("--workdir")
-    project_sync.add_argument("--canvas-id")
-    project_sync.add_argument("--canvas-name")
     project_sync.add_argument("--harness", choices=sorted(HARNESSES.keys()), default="shell", help="Harness for the manager session (default: shell)")
     project_sync.add_argument("--json", action="store_true")
     project_sync.set_defaults(func=project_sync_command)
 
-    worker = sub.add_parser("worker", help="Create a managed project worker for TermCanvas")
+    worker = sub.add_parser("worker", help="Create a managed project worker")
     worker.add_argument("project")
     worker.add_argument("agent")
     worker.add_argument("--workdir")
