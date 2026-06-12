@@ -394,6 +394,55 @@ def is_project_manager_session(session: sqlite3.Row | dict[str, str]) -> bool:
     return session_role(session) == "project_manager"
 
 
+def session_awareness_role_from_metadata(metadata: dict[str, object]) -> str:
+    raw_role = str(metadata.get("role") or "").strip()
+    if raw_role == "project_manager":
+        return "commander"
+    if raw_role == "project_worker":
+        return "worker"
+    return "agent"
+
+
+def session_awareness_depth(role: str) -> str:
+    if role == "commander":
+        return "0"
+    if role == "worker":
+        return "1"
+    return "0"
+
+
+def session_awareness_parent(project: str, role: str) -> str:
+    return project_manager_name(project) if role == "worker" else ""
+
+
+def build_session_awareness_env(
+    *,
+    session_id: str,
+    name: str,
+    project: str,
+    workdir: str,
+    tmux_session: str,
+    metadata: dict[str, object] | None = None,
+) -> dict[str, str]:
+    role = session_awareness_role_from_metadata(metadata or {})
+    normalized_project = normalize_project(project)
+    return {
+        "AGENTMUX_AGENT_ID": session_id,
+        "AGENTMUX_AGENT_NAME": name,
+        "AGENTMUX_PROJECT": normalized_project,
+        "AGENTMUX_ROLE": role,
+        "AGENTMUX_DEPTH": session_awareness_depth(role),
+        "AGENTMUX_PARENT_AGENT": session_awareness_parent(normalized_project, role),
+        "AGENTMUX_COMMANDER_AGENT": project_manager_name(normalized_project),
+        "AGENTMUX_WORKDIR": workdir,
+        "AGENTMUX_TMUX_SESSION": tmux_session,
+    }
+
+
+def build_session_awareness_env_args(env_values: dict[str, str]) -> list[str]:
+    return [f"{key}={value}" for key, value in env_values.items()]
+
+
 def project_manager_name(project: str) -> str:
     return f"{normalize_project(project)}-general"
 
@@ -559,8 +608,18 @@ def create_managed_session(
     tmux_session = f"agentmux-{name}-{short_id(session_id)}"
     command_parts = build_command_parts(harness, extra_args, model=model, session_id=external_session_id or None)
     command_text = " ".join(shlex.quote(part) for part in command_parts)
+    session_env_args = build_session_awareness_env_args(
+        build_session_awareness_env(
+            session_id=session_id,
+            name=name,
+            project=project,
+            workdir=workdir,
+            tmux_session=tmux_session,
+            metadata=metadata,
+        )
+    )
 
-    tmux("new-session", "-d", "-s", tmux_session, "-c", workdir, *command_parts)
+    tmux("new-session", "-d", "-s", tmux_session, "-c", workdir, "env", *session_env_args, *command_parts)
     now = utc_now()
     conn.execute(
         textwrap.dedent(
@@ -864,18 +923,26 @@ def board_column_for_session(session: sqlite3.Row) -> str:
 
 
 def session_summary(session: sqlite3.Row) -> dict[str, object]:
+    metadata = session_metadata(session)
+    role = session_awareness_role_from_metadata(metadata)
+    project = session_project_name(session)
+
     return {
         "id": session["id"],
         "short_id": short_id(session["id"]),
         "name": session["name"],
-        "role": session_role(session),
+        "role": role,
+        "raw_role": session_role(session),
+        "depth": int(session_awareness_depth(role)),
+        "parent_agent": session_awareness_parent(project, role),
+        "commander_agent": project_manager_name(project),
         "is_project_manager": is_project_manager_session(session),
         "harness": session["harness"],
         "agent_state": session["agent_state"],
         "runtime_state": session["state"],
         "attention": session_attention(session),
         "board_column": board_column_for_session(session),
-        "project": session_project_name(session),
+        "project": project,
         "tmux_session": session["tmux_session"],
         "workdir": session["workdir"],
         "command_text": session["command_text"],
@@ -1040,6 +1107,23 @@ def project_sync_payload(
     }
 
 
+def project_payload_from_sessions(project_name: str, sessions: list[sqlite3.Row]) -> dict[str, object]:
+    normalized = normalize_project(project_name)
+    manager = next((session for session in sessions if is_project_manager_session(session)), None)
+    return {
+        "project": normalized,
+        "manager": session_summary(manager) if manager is not None else None,
+        "sessions": [session_summary(session) for session in sessions],
+        "workdirs": sorted({session["workdir"] for session in sessions}),
+    }
+
+
+def project_status_payload(conn: sqlite3.Connection, project_name: str) -> dict[str, object]:
+    normalized = normalize_project(project_name)
+    sessions = sort_sessions_for_attention(filter_sessions_by_project(refresh_all(conn), normalized))
+    return project_payload_from_sessions(normalized, sessions)
+
+
 def send_text_to_session(conn: sqlite3.Connection, session: sqlite3.Row, text: str) -> sqlite3.Row:
     if has_tmux_session(session["tmux_session"]):
         return send_input_to_runtime(conn, session, text)
@@ -1061,8 +1145,18 @@ def resume_session_runtime(
         command_text = infer_resume_command(session["harness"], session["external_session_id"])
     command_parts = apply_model_to_command_parts(session["harness"], command_parts_from_text(command_text), model=command_override and None)
     command_text = " ".join(shlex.quote(part) for part in command_parts)
+    session_env_args = build_session_awareness_env_args(
+        build_session_awareness_env(
+            session_id=session["id"],
+            name=session["name"],
+            project=session_project_name(session),
+            workdir=session["workdir"],
+            tmux_session=session["tmux_session"],
+            metadata=session_metadata(session),
+        )
+    )
 
-    tmux("new-session", "-d", "-s", session["tmux_session"], "-c", session["workdir"], *command_parts)
+    tmux("new-session", "-d", "-s", session["tmux_session"], "-c", session["workdir"], "env", *session_env_args, *command_parts)
     conn.execute(
         """
         UPDATE sessions
@@ -1471,6 +1565,13 @@ def list_sessions(args: argparse.Namespace) -> None:
     with db() as conn:
         sessions = refresh_all(conn)
         sessions = filter_sessions_by_project(sessions, args.project)
+        if args.json:
+            if args.project:
+                print(json.dumps(project_payload_from_sessions(args.project, sessions), sort_keys=True))
+            else:
+                print(json.dumps({"sessions": [session_summary(session) for session in sessions]}, sort_keys=True))
+            return
+
     print(render_session_table(sessions))
 
 
@@ -1744,6 +1845,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     ls = sub.add_parser("ls", help="List agents")
     ls.add_argument("--project", help="Only show agents for one project")
+    ls.add_argument("--json", action="store_true")
     ls.set_defaults(func=list_sessions)
 
     show = sub.add_parser("show", help="Show one agent")
